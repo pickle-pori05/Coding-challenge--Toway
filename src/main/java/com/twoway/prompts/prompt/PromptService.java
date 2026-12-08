@@ -61,8 +61,8 @@ public class PromptService {
         PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "updatedAt"));
 
     // Lowercase the search text here, so the search is case-insensitive.
-    String cleanQuery = isBlank(query) ? null : query.trim().toLowerCase();
-    String cleanTag = isBlank(tag) ? null : normalizeTag(tag);
+    String cleanQuery = isBlank(query) ? "" : query.trim().toLowerCase();
+    String cleanTag = isBlank(tag) ? "" : normalizeTag(tag);
 
     return repository.search(authorId, cleanQuery, cleanTag, pageable);
   }
