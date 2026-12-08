@@ -49,6 +49,25 @@ INPUT
 ## 4. Test cases
 | ID | Case | Input | Expected | Result |
 |----|------|-------|----------|--------|
+Nomal case : normal message
+Varation : different promt
+Varation : each case tag - e-mail, study, project
+Varation : UPDATE
+Varation : SAVE
+error : missing ID
+error : missing tag
+error : missing prompt 
+error : missing evrything 
+Boundary : prompt < 0
+Boundary : prompt > 20,000
+Boundary : 0 < title < 200
+Boundary : 0 < title < 200
+Boundary : 0 < title < 200
+Boundary : 0 < tag < 11
+Boundary : 0 < tag cha < 30
+
+
+
 
 ## 5. How to run / How to test
 ```bash

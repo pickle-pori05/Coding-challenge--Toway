@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prompt Library</title>
+  <style>
+    :root {
+      --bg: #f6f6f3; --card: #fff; --text: #18181b; --muted: #52525b;
+      --line: #e4e4e0; --accent: #4f46e5; --accent-soft: #eef2ff; --danger: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113; --card: #1c1c1f; --text: #f4f4f5; --muted: #a1a1aa;
+        --line: #2e2e33; --accent: #818cf8; --accent-soft: #272a4a; --danger: #f87171;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--card); border-bottom: 1px solid var(--line); }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 16px 20px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    h1 { margin: 0; font-size: 20px; }
+    input, textarea { font: inherit; color: var(--text); background: var(--card);
+      border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+    #search { flex: 1 1 260px; width: auto; }
+    button { font: inherit; cursor: pointer; border-radius: 10px; padding: 10px 16px;
+      border: 1px solid var(--line); background: var(--card); color: var(--text); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.danger { color: var(--danger); }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+    .chip { padding: 6px 12px; border-radius: 99px; font-size: 14px; }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .card h2 { margin: 0; font-size: 17px; }
+    .card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5;
+      white-space: pre-wrap; max-height: 6em; overflow: hidden; }
+    .tag { font-size: 12px; padding: 3px 9px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .meta { margin-left: auto; font-size: 12px; color: var(--muted); }
+    form { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+      padding: 16px; display: none; flex-direction: column; gap: 10px; margin-top: 16px; }
+    form.open { display: flex; }
+    .error { color: var(--danger); font-size: 14px; min-height: 1em; }
+    .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+    #more { display: block; margin: 20px auto; }
+    #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+      background: #18181b; color: #fff; padding: 10px 16px; border-radius: 10px; display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <h1>📚 Prompt Library</h1>
+      <input id="search" placeholder="Search title and body…  (press /)" aria-label="Search prompts">
+      <button class="primary" id="newBtn">+ New prompt</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form id="form">
+      <strong id="formTitle">New prompt</strong>
+      <input id="fTitle" placeholder="Title" aria-label="Title">
+      <textarea id="fBody" rows="6" placeholder="Prompt text" aria-label="Prompt text"></textarea>
+      <input id="fTags" placeholder="Tags, separated by commas (e.g. e-mail, study)" aria-label="Tags">
+      <div class="error" id="fError"></div>
+      <div class="row">
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="cancelBtn">Cancel</button>
+      </div>
+    </form>
+
+    <div class="tags" id="tags"></div>
+    <div class="grid" id="list"></div>
+    <div class="empty" id="empty" hidden>No prompts yet. Click “+ New prompt”.</div>
+    <button id="more" hidden>Load more</button>
+  </main>
+
+  <div id="toast" role="status"></div>
+
+  <script>
+    // TEMPORARY: fixed user until we add login.
+    const USER_ID = "11111111-1111-1111-1111-111111111111";
+    const state = { q: "", tag: "", page: 0, totalPages: 0, editingId: null };
+    const $ = (id) => document.getElementById(id);
+
+    // ---------- API helper ----------
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", "X-User-Id": USER_ID },
+      });
+      if (!res.ok) {
+        let message = "Error " + res.status;
+        try { message = (await res.json()).message || message; } catch {}
+        throw new Error(message);
+      }
+      return res.status === 204 ? null : res.json();
+    }
+
+    // ---------- Tags ----------
+    async function loadTags() {
+      const tags = await api("/api/tags");
+      const box = $("tags");
+      box.replaceChildren();
+      ["", ...tags].forEach((t) => {
+        const b = document.createElement("button");
+        b.className = "chip" + (state.tag === t ? " active" : "");
+        b.textContent = t === "" ? "All" : "#" + t;
+        b.onclick = () => { state.tag = t; loadTags(); loadPrompts(true); };
+        box.append(b);
+      });
+    }
+
+    // ---------- Prompt list ----------
+    async function loadPrompts(reset) {
+      if (reset) { state.page = 0; $("list").replaceChildren(); }
+      const params = new URLSearchParams({ q: state.q, tag: state.tag, page: state.page, size: 12 });
+      const data = await api("/api/prompts?" + params);
+      data.items.forEach((p) => $("list").append(card(p)));
+      state.totalPages = data.totalPages;
+      $("empty").hidden = data.totalItems > 0;
+      $("more").hidden = state.page + 1 >= data.totalPages;
+    }
+
+    function card(p) {
+      const el = document.createElement("article");
+      el.className = "card";
+
+      const h = document.createElement("h2");
+      h.textContent = p.title;                 // textContent = safe (no HTML injection)
+      const body = document.createElement("p");
+      body.textContent = p.body;
+
+      const tags = document.createElement("div");
+      tags.className = "row";
+      p.tags.forEach((t) => {
+        const s = document.createElement("span");
+        s.className = "tag"; s.textContent = t; tags.append(s);
+      });
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = "Updated " + new Date(p.updatedAt).toLocaleString();
+      tags.append(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "row";
+      actions.append(
+        button("📋 Copy", "primary", () => copy(p.body)),
+        button("Edit", "", () => openForm(p)),
+        button("Delete", "danger", () => remove(p))
+      );
+
+      el.append(h, body, tags, actions);
+      return el;
+    }
+
+    function button(label, cls, onClick) {
+      const b = document.createElement("button");
+      b.textContent = label; b.className = cls; b.onclick = onClick;
+      return b;
+    }
+
+    // ---------- Copy ----------
+    async function copy(text) {
+      await navigator.clipboard.writeText(text);
+      toast("Copied to clipboard ✅");
+    }
+
+    // ---------- Create / edit ----------
+    function openForm(p) {
+      state.editingId = p ? p.id : null;
+      $("formTitle").textContent = p ? "Edit prompt" : "New prompt";
+      $("fTitle").value = p ? p.title : "";
+      $("fBody").value = p ? p.body : "";
+      $("fTags").value = p ? p.tags.join(", ") : "";
+      $("fError").textContent = "";
+      $("form").classList.add("open");
+      $("fTitle").focus();
+    }
+    function closeForm() { $("form").classList.remove("open"); }
+
+    $("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const payload = {
+        title: $("fTitle").value,
+        body: $("fBody").value,
+        tags: $("fTags").value.split(",").map((t) => t.trim()).filter(Boolean),
+      };
+      try {
+        if (state.editingId) {
+          await api("/api/prompts/" + state.editingId, { method: "PUT", body: JSON.stringify(payload) });
+        } else {
+          await api("/api/prompts", { method: "POST", body: JSON.stringify(payload) });
+        }
+        closeForm();
+        toast("Saved ✅");
+        loadTags(); loadPrompts(true);
+      } catch (err) {
+        $("fError").textContent = err.message;   // e.g. "Title is required"
+      }
+    };
+
+    // ---------- Delete ----------
+    async function remove(p) {
+      if (!confirm('Delete "' + p.title + '"?')) return;
+      await api("/api/prompts/" + p.id, { method: "DELETE" });
+      toast("Deleted");
+      loadTags(); loadPrompts(true);
+    }
+
+    // ---------- Small helpers ----------
+    function toast(msg) {
+      const t = $("toast");
+      t.textContent = msg; t.style.display = "block";
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => (t.style.display = "none"), 1800);
+    }
+
+    let searchTimer;
+    $("search").oninput = (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.q = e.target.value; loadPrompts(true); }, 300);
+    };
+    $("newBtn").onclick = () => openForm(null);
+    $("cancelBtn").onclick = closeForm;
+    $("more").onclick = () => { state.page++; loadPrompts(false); };
+
+    // Keyboard shortcut: "/" focuses search
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+        e.preventDefault(); $("search").focus();
+      }
+    });
+
+    // Start
+    loadTags();
+    loadPrompts(true);
+  </script>
+</body>
+</html>
